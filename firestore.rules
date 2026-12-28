@@ -1,0 +1,361 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {uid} (Firebase Auth UID)
+    // Fields:
+    //   - email: string (required, valid email, <= 254 chars, matches token email if present) - PII, owner-only read
+    //   - shopId: string (required, immutable, matches 'shop_' + first 10 chars of uid on owner self-registration)
+    //   - role: string (required, immutable, 'owner' on self-registration; 'staff' provisioned via Console/Admin SDK)
+    //   - displayName: string (required, 1..100 chars)
+    //   - createdAt: timestamp (required on owner self-registration, equals request.time; optional for Console-created staff)
+    //
+    // Collection: shops/{shopId}/config
+    // Document ID: main
+    // Fields:
+    //   - shopProfile: map ({shopName, phone, address})
+    //   - staffCanUpdatePrice: bool (controls whether staff may create price_rounds)
+    //   - staffCanEditUnitPrice: bool
+    //   - recentSellers: list<string>
+    //   - updatedAt: timestamp
+    //
+    // Collection: shops/{shopId}/grades
+    // Document ID: {gradeId}
+    // Fields:
+    //   - id: string
+    //   - name: string
+    //   - shortCode: string
+    //   - colorValue: int
+    //   - sortOrder: int
+    //
+    // Collection: shops/{shopId}/price_rounds
+    // Document ID: {roundId}
+    // Fields:
+    //   - id: string (required, matches roundId, 1..128 chars)
+    //   - dateKey: string (required, yyyy-MM-dd)
+    //   - roundNumber: int (required, >= 1)
+    //   - timestamp: int (required, epoch ms > 0)
+    //   - pricesByGradeId: map<string, int> (required, 1..100 entries)
+    //   - note: string (required, 0..500 chars)
+    //   - createdByName: string (required, 0..100 chars)
+    //
+    // Collection: shops/{shopId}/receipts
+    // Document ID: {receiptId}
+    // Fields:
+    //   - id: string (required, matches receiptId, 1..128 chars)
+    //   - code: string (required, 1..64 chars)
+    //   - dateKey: string (required, yyyy-MM-dd)
+    //   - timestamp: int (required, epoch ms > 0)
+    //   - sellerName: string (required, 1..120 chars)
+    //   - items: list<map> (required, 1..200 items: {gradeId, gradeName, kg, unitPrice})
+    //   - totalKg: number (required, > 0)
+    //   - totalAmount: int (required, >= 0)
+    //   - roundNumber: int (required, >= 1)
+    //   - roundTimeLabel: string (required, 0..32 chars)
+    //   - isPaid: bool (required)
+    //   - note: string (required, 0..500 chars)
+    //   - createdByRole: string (required, 'owner' | 'staff'; immutable on staff cancel)
+    //   - createdByName: string (required, 0..100 chars)
+    //   - createdByUid: string (required, matches request.auth.uid on staff create)
+    //   - isCancelled: bool (required, false on staff create; only false -> true on staff update)
+    //   - cancelReason: string (required, '' on staff create; 1..500 chars on staff cancel)
+    //
+    // Collection: shops/{shopId}/depot_sales
+    // Document ID: {saleId}
+    // Access: Owner read/write only (never exposed to staff)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function belongsToShop(shopId) {
+      return hasProfile() && userDoc().data.get('shopId', '') == shopId;
+    }
+
+    function isOwner(shopId) {
+      return belongsToShop(shopId) && userDoc().data.get('role', '') == 'owner';
+    }
+
+    function isStaff(shopId) {
+      return belongsToShop(shopId) && userDoc().data.get('role', '') == 'staff';
+    }
+
+    function shopConfig(shopId) {
+      return get(/databases/$(database)/documents/shops/$(shopId)/config/main);
+    }
+
+    // Matches FirebaseSyncService.registerOwner shopId derivation:
+    // 'shop_' + uid.substring(0, uid.length >= 10 ? 10 : uid.length)
+    function expectedOwnerShopId(uid) {
+      return 'shop_' + (uid.size() >= 10 ? uid[0:10] : uid);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() > 0
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string
+        && dateKey.size() == 10
+        && dateKey.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidOwnerRegistration(data, uid) {
+      return hasOnlyAllowedFields(['email', 'shopId', 'role', 'displayName', 'createdAt'])
+        && hasRequiredFields(['email', 'shopId', 'role', 'displayName', 'createdAt'])
+        && data.role == 'owner'
+        && data.shopId is string
+        && data.shopId == expectedOwnerShopId(uid)
+        && isValidEmail(data.email)
+        && (!('email' in request.auth.token)
+            || !(request.auth.token.email is string)
+            || data.email.lower() == request.auth.token.email.lower())
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 100
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidStaffPriceRound(data, roundId) {
+      return hasOnlyAllowedFields([
+          'id',
+          'dateKey',
+          'roundNumber',
+          'timestamp',
+          'pricesByGradeId',
+          'note',
+          'createdByName'
+        ])
+        && hasRequiredFields([
+          'id',
+          'dateKey',
+          'roundNumber',
+          'timestamp',
+          'pricesByGradeId',
+          'note',
+          'createdByName'
+        ])
+        && data.id is string
+        && data.id == roundId
+        && data.id.size() > 0
+        && data.id.size() <= 128
+        && isValidDateKey(data.dateKey)
+        && data.roundNumber is int
+        && data.roundNumber >= 1
+        && data.timestamp is int
+        && data.timestamp > 0
+        && data.pricesByGradeId is map
+        && data.pricesByGradeId.size() > 0
+        && data.pricesByGradeId.size() <= 100
+        && data.note is string
+        && data.note.size() <= 500
+        && data.createdByName is string
+        && data.createdByName.size() <= 100;
+    }
+
+    function isValidReceiptLineItem(item) {
+      return item is map
+        && item.keys().hasOnly(['gradeId', 'gradeName', 'kg', 'unitPrice'])
+        && item.keys().hasAll(['gradeId', 'gradeName', 'kg', 'unitPrice'])
+        && item.gradeId is string
+        && item.gradeId.size() > 0
+        && item.gradeId.size() <= 128
+        && item.gradeName is string
+        && item.gradeName.size() <= 120
+        && item.kg is number
+        && item.kg > 0
+        && item.unitPrice is int
+        && item.unitPrice >= 0;
+    }
+
+    function isValidStaffReceiptCreate(data, receiptId) {
+      return hasOnlyAllowedFields([
+          'id',
+          'code',
+          'dateKey',
+          'timestamp',
+          'sellerName',
+          'items',
+          'totalKg',
+          'totalAmount',
+          'roundNumber',
+          'roundTimeLabel',
+          'isPaid',
+          'note',
+          'createdByRole',
+          'createdByName',
+          'createdByUid',
+          'isCancelled',
+          'cancelReason'
+        ])
+        && hasRequiredFields([
+          'id',
+          'code',
+          'dateKey',
+          'timestamp',
+          'sellerName',
+          'items',
+          'totalKg',
+          'totalAmount',
+          'roundNumber',
+          'roundTimeLabel',
+          'isPaid',
+          'note',
+          'createdByRole',
+          'createdByName',
+          'createdByUid',
+          'isCancelled',
+          'cancelReason'
+        ])
+        && data.id is string
+        && data.id == receiptId
+        && data.id.size() > 0
+        && data.id.size() <= 128
+        && data.code is string
+        && data.code.size() > 0
+        && data.code.size() <= 64
+        && isValidDateKey(data.dateKey)
+        && data.timestamp is int
+        && data.timestamp > 0
+        && data.sellerName is string
+        && data.sellerName.size() > 0
+        && data.sellerName.size() <= 120
+        && data.items is list
+        && data.items.size() > 0
+        && data.items.size() <= 200
+        && isValidReceiptLineItem(data.items[0])
+        && data.totalKg is number
+        && data.totalKg > 0
+        && data.totalAmount is int
+        && data.totalAmount >= 0
+        && data.roundNumber is int
+        && data.roundNumber >= 1
+        && data.roundTimeLabel is string
+        && data.roundTimeLabel.size() <= 32
+        && data.isPaid is bool
+        && data.note is string
+        && data.note.size() <= 500
+        && data.createdByRole == 'staff'
+        && data.createdByName is string
+        && data.createdByName.size() <= 100
+        && data.createdByUid == request.auth.uid
+        && data.isCancelled == false
+        && data.cancelReason is string
+        && data.cancelReason.size() == 0;
+    }
+
+    function isValidStaffReceiptCancel() {
+      return resource.data.isCancelled == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isCancelled', 'cancelReason'])
+        && request.resource.data.isCancelled == true
+        && request.resource.data.cancelReason is string
+        && request.resource.data.cancelReason.size() > 0
+        && request.resource.data.cancelReason.size() <= 500;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{uid} {
+      // Strictly private: users/{uid} contains email (PII) and role metadata.
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && isValidOwnerRegistration(request.resource.data, uid)
+        && !exists(/databases/$(database)/documents/shops/$(request.resource.data.shopId)/config/main)
+        && existsAfter(/databases/$(database)/documents/shops/$(request.resource.data.shopId)/config/main);
+      allow update, delete: if false;
+    }
+
+    match /shops/{shopId} {
+      match /config/{docId} {
+        allow read: if isOwner(shopId) || isStaff(shopId);
+        allow create: if isOwner(shopId) || (
+          docId == 'main'
+          && isSignedIn()
+          && shopId == expectedOwnerShopId(request.auth.uid)
+          && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && !exists(/databases/$(database)/documents/shops/$(shopId)/config/main)
+          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'owner'
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('shopId', '') == shopId
+        );
+        allow update, delete: if isOwner(shopId);
+      }
+
+      match /grades/{gradeId} {
+        allow read: if isOwner(shopId) || isStaff(shopId);
+        allow write: if isOwner(shopId);
+      }
+
+      match /price_rounds/{roundId} {
+        allow read: if isOwner(shopId) || isStaff(shopId);
+        allow create: if isOwner(shopId) || (
+          isStaff(shopId)
+          && exists(/databases/$(database)/documents/shops/$(shopId)/config/main)
+          && shopConfig(shopId).data.get('staffCanUpdatePrice', false) == true
+          && isValidStaffPriceRound(request.resource.data, roundId)
+        );
+        allow update, delete: if isOwner(shopId);
+      }
+
+      match /receipts/{receiptId} {
+        allow read: if isOwner(shopId) || isStaff(shopId);
+        allow create: if isOwner(shopId) || (
+          isStaff(shopId)
+          && isValidStaffReceiptCreate(request.resource.data, receiptId)
+        );
+        allow update: if isOwner(shopId) || (
+          isStaff(shopId)
+          && isValidStaffReceiptCancel()
+        );
+        allow delete: if isOwner(shopId);
+      }
+
+      match /depot_sales/{saleId} {
+        allow read, write: if isOwner(shopId);
+      }
+    }
+
+    // Explicit default deny for all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
