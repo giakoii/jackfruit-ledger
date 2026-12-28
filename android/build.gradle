@@ -5,14 +5,37 @@ allprojects {
     }
 }
 
-rootProject.buildDir = "../build"
+def newBuildDir = rootProject.layout.buildDirectory.dir("../../build").get()
+rootProject.layout.buildDirectory.value(newBuildDir)
+
 subprojects {
-    project.buildDir = "${rootProject.buildDir}/${project.name}"
+    def newSubprojectBuildDir = newBuildDir.dir(project.name)
+    project.layout.buildDirectory.value(newSubprojectBuildDir)
+    // Align plugin subprojects compiled against older SDKs (e.g. file_picker 8.x on SDK 34) with flutter_plugin_android_lifecycle (SDK 36).
+    def alignCompileSdk = { Project p ->
+        p.plugins.withId("com.android.library") {
+            def androidExt = p.extensions.findByName("android")
+            if (androidExt != null && androidExt.hasProperty("compileSdkVersion")) {
+                def current = androidExt.compileSdkVersion?.toString()
+                if (current != null && current.startsWith("android-")) {
+                    def api = current.replace("android-", "").toInteger()
+                    if (api < 36) {
+                        androidExt.compileSdkVersion(36)
+                    }
+                }
+            }
+        }
+    }
+    if (project.state.executed) {
+        alignCompileSdk(project)
+    } else {
+        project.afterEvaluate { alignCompileSdk(project) }
+    }
 }
 subprojects {
     project.evaluationDependsOn(":app")
 }
 
 tasks.register("clean", Delete) {
-    delete rootProject.buildDir
+    delete rootProject.layout.buildDirectory
 }
