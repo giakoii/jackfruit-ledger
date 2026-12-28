@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cream ledger notebook centered inside the 66dp adaptive icon safe zone -->
+    <path
+        android:fillColor="#F6F2E9"
+        android:pathData="M36,24 L72,24 C75.3,24 78,26.7 78,30 L78,78 C78,81.3 75.3,84 72,84 L36,84 C32.7,84 30,81.3 30,78 L30,30 C30,26.7 32.7,24 36,24 Z" />
+    <!-- Emerald spine stripe -->
+    <path
+        android:fillColor="#1E6F43"
+        android:pathData="M36,24 L39,24 L39,84 L36,84 C32.7,84 30,81.3 30,78 L30,30 C30,26.7 32.7,24 36,24 Z" />
+    <!-- Ledger lines -->
+    <path
+        android:fillColor="#D6CEBC"
+        android:pathData="M44,64 L71,64 L71,66.5 L44,66.5 Z M44,70 L71,70 L71,72.5 L44,72.5 Z M44,76 L62,76 L62,78.5 L44,78.5 Z" />
+    <!-- Jackfruit stem and leaf -->
+    <path
+        android:fillColor="#244235"
+        android:pathData="M56,28 L59,28 L59,33 L56,33 Z" />
+    <path
+        android:fillColor="#1E6F43"
+        android:pathData="M59,30.5 L66,28.5 L63,34 Z" />
+    <!-- Golden jackfruit body -->
+    <path
+        android:fillColor="#C98A2C"
+        android:pathData="M57.5,32 C65.8,32 71.5,38.5 71.5,46.5 C71.5,54.5 65.8,60 57.5,60 C49.2,60 43.5,54.5 43.5,46.5 C43.5,38.5 49.2,32 57.5,32 Z" />
+    <path
+        android:fillColor="#F4B942"
+        android:pathData="M57.5,34 C64.2,34 69,39.4 69,46 C69,52.6 64.2,57.5 57.5,57.5 C50.8,57.5 46,52.6 46,46 C46,39.4 50.8,34 57.5,34 Z" />
+    <!-- Subtle inner segments -->
+    <path
+        android:fillColor="#C98A2C"
+        android:pathData="M52,40 A2,1.6 0 1,0 56,40 A2,1.6 0 1,0 52,40 Z M59,40 A2,1.6 0 1,0 63,40 A2,1.6 0 1,0 59,40 Z M50,46 A2,1.6 0 1,0 54,46 A2,1.6 0 1,0 50,46 Z M55.5,46 A2,1.6 0 1,0 59.5,46 A2,1.6 0 1,0 55.5,46 Z M61,46 A2,1.6 0 1,0 65,46 A2,1.6 0 1,0 61,46 Z M53.5,52 A2,1.6 0 1,0 57.5,52 A2,1.6 0 1,0 53.5,52 Z M58.5,52 A2,1.6 0 1,0 62.5,52 A2,1.6 0 1,0 58.5,52 Z" />
+</vector>
