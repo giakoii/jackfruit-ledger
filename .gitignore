@@ -73,3 +73,6 @@ xcuserdata/
 .env.*
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
+
+# Local agent rules (keep out of repository)
+.agents/
