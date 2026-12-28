@@ -61,7 +61,7 @@ jackfruit-ledger/
 | `SHF` | Chuyển giao bảng giá & gộp chốt ca offline |
 | `SYN` | Firebase Auth, Firestore Sync & phân quyền |
 | `COR` | Khung ứng dụng, state, lưu trữ & UI dùng chung |
-| `CFG` | Cấu hình build, nền tảng & rule dự án |
+| `CFG` | Cấu hình build và nền tảng |
 | `DOC` | Tài liệu dự án |
 
 ---
@@ -103,18 +103,3 @@ Bộ unit test hiện có trong [test/ledger_calculator_test.dart](test/ledger_c
 - Tính tạm lỗ khi giá tụt trong ngày và bỏ qua phiếu đã hủy.
 - Tính lãi thực sau khi chốt bán cho vựa lớn và trừ chi phí phụ.
 - Gộp file chốt ca 2 lần không bị nhân đôi phiếu.
-
----
-
-## Quy ước Commit Git
-
-Mọi commit tuân thủ quy tắc tại [.agents/rules/git-commit-convention.md](.agents/rules/git-commit-convention.md):
-
-```text
-[Fix|Add|Upd|Refactor][<SCOPE>] <Capitalized, concise, self-contained English title naming the changed file(s)>
-
-- <Optional detail bullet in capitalized English>
-```
-
-- Không dùng mã nội bộ / handoff / review (như `(A1 + B5)`).
-- Luôn ghi rõ tên file thay đổi và viết mô tả bằng tiếng Anh ngắn gọn, tự đứng độc lập.
